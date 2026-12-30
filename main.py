@@ -1,7 +1,16 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 
-image = cv2.imread("image_for_detection.png")
+project_dir = Path(__file__).resolve().parent
+model_dir = project_dir / "models"
+image = cv2.imread(str(project_dir / "image_for_detection.png"))
+
+if image is None:
+    raise FileNotFoundError(
+        f"Could not read input image: {project_dir / 'image_for_detection.png'}"
+    )
 
 # hog = cv2.HOGDescriptor()
 # hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
@@ -60,16 +69,27 @@ image = cv2.imread("image_for_detection.png")
 
 if not hasattr(cv2.dnn, "readNetFromDarknet"):
     raise RuntimeError(
-        "Darknet .cfg/.weights models require an OpenCV build with "
-        "readNetFromDarknet (OpenCV 4.x). OpenCV 5.1 supports ONNX/TFLite instead."
+        f"This script loads Darknet .cfg/.weights files, but OpenCV {cv2.__version__} "
+        "does not provide readNetFromDarknet. Install the project dependencies with "
+        "`python -m pip install -r requirements.txt` to use OpenCV 4.x."
     )
 
-net = cv2.dnn.readNetFromDarknet(
-    "yolov4-tiny.cfg",
-    "yolov4-tiny.weights"
-)
+config_path = model_dir / "yolov4-tiny.cfg"
+weights_path = model_dir / "yolov4-tiny.weights"
+classes_path = model_dir / "coco.names"
+missing_files = [
+    path for path in (config_path, weights_path, classes_path) if not path.is_file()
+]
+if missing_files:
+    missing = ", ".join(str(path) for path in missing_files)
+    raise FileNotFoundError(
+        f"Required YOLO model files are missing: {missing}. "
+        f"See {model_dir / 'README.md'} for setup instructions."
+    )
 
-with open("coco.names", encoding="utf-8") as file:
+net = cv2.dnn.readNetFromDarknet(str(config_path), str(weights_path))
+
+with classes_path.open(encoding="utf-8") as file:
     classes = file.read().splitlines()
 
 model = cv2.dnn_DetectionModel(net)
@@ -89,11 +109,12 @@ class_ids, scores, boxes = model.detect(
 target_classes = {
     "person": (0, 255, 0),
     "car": (255, 0, 0),
-    "airplane": (0, 165, 255)
+    "aeroplane": (0, 165, 255)
 }
+display_names = {"aeroplane": "airplane"}
 
 count = {
-    name: 0 for name in target_classes
+    display_names.get(name, name): 0 for name in target_classes
 }
 
 for class_id, score, box in zip(
@@ -104,12 +125,13 @@ for class_id, score, box in zip(
     if name not in target_classes:
         continue
 
+    display_name = display_names.get(name, name)
     x, y, w, h, = box
     color = target_classes[name]
 
-    count[name] += 1
+    count[display_name] += 1
 
-    lable = f"{name}: {score:.1%}"
+    lable = f"{display_name}: {score:.1%}"
 
     cv2.rectangle(
             image,
@@ -133,5 +155,5 @@ for class_id, score, box in zip(
 
 print("Obj count:", count)
 
-cv2.imwrite("detected_obj.png", image)
+cv2.imwrite(str(project_dir / "detected_obj.png"), image)
 cv2.waitKey(0)
